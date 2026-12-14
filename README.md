@@ -1,53 +1,77 @@
 # Mão a Obra
 
-Marketplace de serviços locais — piloto em Cáceres/MT. Plano e decisões em [docs/PLANO.md](docs/PLANO.md).
+Marketplace de serviços locais (diarista, eletricista, montador, capinador). Piloto em Cáceres/MT.
+Decisões e roteiro em [docs/PLANO.md](docs/PLANO.md).
 
-| Pasta             | O que é                                                          |
-| ----------------- | ---------------------------------------------------------------- |
-| `apps/api`        | API (Node 24, Fastify, Drizzle, Postgres + PostGIS, Better Auth) |
-| `apps/app`        | App Expo Router — iOS, Android e web                             |
-| `packages/shared` | Schemas Zod e tipos usados pela API e pelo app                   |
+| Parte    | Tecnologia                 | Onde roda                        |
+| -------- | -------------------------- | -------------------------------- |
+| Web/PWA  | React + Vite (`web/`)      | Firebase Hosting                 |
+| API      | Node 24 + Fastify (`api/`) | Cloud Run (`southamerica-east1`) |
+| Banco    | Postgres 17 + PostGIS      | Cloud SQL                        |
+| Login    | Celular + SMS              | Firebase Auth                    |
+| Arquivos | Fotos                      | Firebase Storage                 |
 
-A v1 (MVP em Firebase) está preservada na tag `mvp-firebase`.
+O Hosting repassa `/api/**` para o Cloud Run, então site e API ficam no mesmo domínio (sem CORS).
+O site manda o ID token do Firebase em `Authorization: Bearer`; a API valida e cria o usuário no
+Postgres no primeiro acesso.
 
-## Rodando localmente
+## Rodar localmente
 
-Pré-requisitos: Node 24+, pnpm (`npm i -g pnpm`) e Docker.
+Requisitos: Node 24, pnpm, Docker, Java 21 (emuladores do Firebase), `firebase-tools`.
 
-```bash
+```sh
 pnpm install
-pnpm db:up                                  # Postgres + PostGIS em localhost:5434
-
-cp apps/api/.env.example apps/api/.env      # troque o BETTER_AUTH_SECRET
-cp apps/app/.env.example apps/app/.env
-pnpm --filter @maoaobra/api db:migrate
-
-pnpm dev:api                                # http://localhost:3333
-pnpm dev:app                                # Expo: w = web, a = Android, i = iOS
+cp api/.env.example api/.env
+pnpm db:up            # Postgres na porta 5434
+pnpm dev:emulators    # Auth + Storage emulados (UI em http://localhost:4000)
+pnpm dev:api          # http://localhost:3333 (aplica as migrations ao subir)
+pnpm dev:web          # http://localhost:5173
 ```
 
-Login é por celular com código. Em desenvolvimento o código **não é enviado por SMS**: ele aparece no log da API (`[sms] +55... seu código é 123456`).
+Nenhum SMS é enviado em dev: o código aparece no terminal dos emuladores e na aba Auth da UI.
 
-Para aprovar profissionais você precisa de um admin. Faça login no app com o seu celular e depois:
-
-```bash
-pnpm --filter @maoaobra/api admin:promote "(65) 99999-0000"
+```sh
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
-Na web, permita a localização no navegador para a busca usar sua posição real (sem permissão, o app usa o centro de Cáceres).
+Migrations: arquivos `api/migrations/NNNN_nome.sql`, aplicados em ordem no boot da API e
+registrados em `schema_migrations`. Nunca edite uma migration já aplicada; crie outra.
 
-## Qualidade
+## Deploy (primeira vez)
 
-```bash
-pnpm lint        # Biome
-pnpm typecheck   # tsc em todos os pacotes
-pnpm test        # testes de integração da API contra Postgres real (banco maoaobra_test)
+Troque `PROJETO` pelo ID do projeto Firebase/GCP e rode `firebase use --add` para gravá-lo no
+`.firebaserc`.
+
+```sh
+gcloud config set project PROJETO
+gcloud services enable run.googleapis.com sqladmin.googleapis.com cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com secretmanager.googleapis.com
+
+# Banco (menor instância; cobrada por hora mesmo sem uso)
+gcloud sql instances create maoaobra-db --database-version=POSTGRES_17 \
+  --edition=ENTERPRISE --tier=db-f1-micro --region=southamerica-east1
+gcloud sql databases create maoaobra --instance=maoaobra-db
+gcloud sql users create maoaobra --instance=maoaobra-db --password='SENHA_FORTE'
+
+# URL do banco como segredo (conexão por socket do Cloud SQL)
+printf 'postgres://maoaobra:SENHA_FORTE@localhost/maoaobra?host=/cloudsql/PROJETO:southamerica-east1:maoaobra-db' |
+  gcloud secrets create database-url --data-file=-
 ```
 
-O CI roda os três em todo push e pull request.
+No console do Firebase: ativar **Authentication > Celular**, criar o bucket do **Storage** e
+registrar um app web (a config vai em `web/.env.production`, ver `web/.env.example`).
 
-## Banco de dados
+## Deploy (cada versão)
 
-- Tabelas do domínio ficam em `apps/api/src/db/schema.ts`; as do Better Auth em `auth-schema.ts` (geradas pela CLI dele).
-- Mudou o schema? Gere a migration com `pnpm --filter @maoaobra/api db:generate` e versione a pasta `apps/api/drizzle`.
-- Os testes recriam o banco `maoaobra_test` do zero a cada execução, então também validam as migrations.
+```sh
+# API: o Cloud Build monta a imagem pelo Dockerfile da raiz
+gcloud run deploy maoaobra-api --region=southamerica-east1 --source=. \
+  --add-cloudsql-instances=PROJETO:southamerica-east1:maoaobra-db \
+  --set-secrets=DATABASE_URL=database-url:latest \
+  --set-env-vars=FIREBASE_PROJECT_ID=PROJETO \
+  --allow-unauthenticated
+
+# Site + regras do Storage
+pnpm --filter @maoaobra/web build
+firebase deploy --only hosting,storage
+```

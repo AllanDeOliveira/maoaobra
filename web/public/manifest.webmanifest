@@ -1,0 +1,11 @@
+{
+  "name": "Mão a Obra",
+  "short_name": "Mão a Obra",
+  "description": "Profissionais de confiança perto de você",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#C81E36",
+  "icons": [{ "src": "/icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }]
+}

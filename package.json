@@ -8,15 +8,16 @@
   "scripts": {
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
+    "dev:emulators": "firebase emulators:start --only auth,storage",
     "dev:api": "pnpm --filter @maoaobra/api dev",
-    "dev:app": "pnpm --filter @maoaobra/app start",
+    "dev:web": "pnpm --filter @maoaobra/web dev",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "build": "pnpm -r build"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.3",
-    "typescript": "~6.0.3"
+    "@biomejs/biome": "2.6.3"
   }
 }

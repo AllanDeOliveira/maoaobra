@@ -7,3 +7,8 @@ coverage/
 !.env.example
 *.log
 .DS_Store
+
+# Firebase
+.firebase/
+firebase-debug.log
+*-debug.log

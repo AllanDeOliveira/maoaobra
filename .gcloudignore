@@ -1,0 +1,8 @@
+# gcloud run deploy --source envia só o necessário para a imagem da API
+**/node_modules
+**/.env
+**/.env.*
+web
+.git
+.github
+docs
